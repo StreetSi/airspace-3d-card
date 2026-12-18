@@ -44,6 +44,9 @@ class Airspace3DCard extends HTMLElement {
       highlight_entity: entOpt(c.highlight_entity), track_entity: entOpt(c.track_entity), untrack_entity: entOpt(c.untrack_entity),
       airports: c.airports !== false,
       airports_url: typeof c.airports_url === 'string' && c.airports_url.includes('{tile}') ? c.airports_url : DEFAULT_AIRPORTS_URL,
+      aircraft_models: c.aircraft_models === true,
+      model_scale: Number.isFinite(c.model_scale) ? Math.min(2, Math.max(0.5, c.model_scale)) : 1,
+      animate_rotors: c.animate_rotors !== false,
       demo: !!c.demo
     };
     const old = this._cfg; this._cfg = cfg;
@@ -157,6 +160,7 @@ class Airspace3DCard extends HTMLElement {
       this._sc = createScene(this._wrap, {
         ...t, lat0, lon0, title: c.title, rings, places: c.places, homeLabel: c.home_label, exaggeration: c.exaggeration, vmode: keep.vmode,
         terrainStyle: keep.terrainStyle || c.terrain_style, view: keep.view || c.view, autoRotate: c.auto_rotate, rotate: keep.rotating, eyeHeightM: c.eye_height_ft * 0.3048,
+        aircraft_models: c.aircraft_models, model_scale: c.model_scale, animate_rotors: c.animate_rotors,
         showTags: keep.showTags, focus: keep.focus, atc: keep.atc, airportsUrl: c.airports ? c.airports_url : null, selectId: keep.selectId, viewHalf: c.radius_km * 1000,
         area: this._hasArea() ? { small: c.radius_km * 1000, wide: c.radius_wide_km * 1000, current: area, onChange: v => this._setArea(v) } : null,
         contourIntervalFt: c.contour_interval_ft, contourIndexEvery: c.contour_index_every, distUnit: c.ring_unit, ticker: c.ticker, highlightColor: c.highlight_color,

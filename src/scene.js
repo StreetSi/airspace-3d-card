@@ -1,3 +1,4 @@
+import { fleet, classify } from './models.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -322,6 +323,11 @@ export function createScene(root, o) {
   const dotTex = tex(Object.assign(g => { g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(16, 16, 9, 0, Math.PI * 2); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(16, 16, 3.5, 0, Math.PI * 2); g.fill(); }, { s: 32 }));
   const ptsObj = new THREE.Points(ptsGeo, new THREE.PointsMaterial({ size: 15, sizeAttenuation: false, map: dotTex, vertexColors: true, transparent: true, depthWrite: false, fog: false }));
   ptsObj.frustumCulled = false; scene.add(ptsObj);
+  const models = o.aircraft_models ? fleet(scene, MAXA, o) : null;
+  ptsObj.visible = !models;
+  const depthProbe = new THREE.Vector3();
+  const modelScale = o.model_scale ?? 1;
+  const modelOffset = 'translate(' + Math.ceil(24 * modelScale) + 'px,-50%)';
   const vecGeo = new THREE.BufferGeometry(); const vecPos = new Float32Array(MAXA * 4 * 3), vecCol = new Float32Array(MAXA * 4 * 3);
   vecGeo.setAttribute('position', new THREE.BufferAttribute(vecPos, 3)); vecGeo.setAttribute('color', new THREE.BufferAttribute(vecCol, 3));
   const vecObj = new THREE.LineSegments(vecGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, fog: false })); vecObj.frustumCulled = false; scene.add(vecObj);
@@ -371,7 +377,7 @@ export function createScene(root, o) {
     } else if (a.vis) { a.blendFrom = a.vis.clone(); a.blendStart = performance.now(); }
     if (!demo) { const last = a.hist[a.hist.length - 1], alt = +f.altitude || 0;
       if (!last || last.x !== x || last.z !== z || last.altFt !== alt) { a.hist.push({ x, z, altFt: alt, g: !!f.on_ground || !(alt > 0) }); if (a.hist.length > 360) a.hist.shift(); } }
-    Object.assign(a, { raw: f, demo, t0: f._t0 || t0, hl: !!f._hl, x0: x, z0: z, altFt: +f.altitude || 0, gs: +f.ground_speed || 0, trk: +f.heading || 0, vs: +f.vertical_speed || 0, onGround: !!f.on_ground || !(+f.altitude > 0), seen: true });
+    Object.assign(a, { kind: models ? classify(f) : null, raw: f, demo, t0: f._t0 || t0, hl: !!f._hl, x0: x, z0: z, altFt: +f.altitude || 0, gs: +f.ground_speed || 0, trk: +f.heading || 0, vs: +f.vertical_speed || 0, onGround: !!f.on_ground || !(+f.altitude > 0), seen: true });
     a.cs = (f.callsign || f.aircraft_registration || f.flight_number || 'UNKNOWN').toString().trim();
     a.trail = Array.isArray(f.coordinates) ? f.coordinates.filter(p => Array.isArray(p) && p.length >= 2).map(([la, lo]) => toXZ(+la, +lo)) : [];
     return a;
@@ -657,7 +663,7 @@ export function createScene(root, o) {
   const tmp = new THREE.Vector3();
   let W = 1, H = 1;
   function project(x, y, z) { tmp.set(x, y, z).project(camera); return { sx: (tmp.x + 1) / 2 * W, sy: (1 - tmp.y) / 2 * H, ok: tmp.z < 1 && Math.abs(tmp.x) < 1.2 && Math.abs(tmp.y) < 1.2 }; }
-  function place(el, x, y, z) { const p = project(x, y, z); if (!p.ok) { el.style.display = 'none'; return; } el.style.display = ''; el.style.transform = `translate(${p.sx.toFixed(1)}px, ${p.sy.toFixed(1)}px) ` + (el.classList.contains('lbl') ? 'translate(10px,-50%)' : 'translate(-50%,-110%)'); }
+  function place(el, x, y, z) { const p = project(x, y, z); if (!p.ok) { el.style.display = 'none'; return; } el.style.display = ''; el.style.transform = `translate(${p.sx.toFixed(1)}px, ${p.sy.toFixed(1)}px) ` + (el.classList.contains('lbl') ? (models && !atc ? modelOffset : 'translate(10px,-50%)') : 'translate(-50%,-110%)'); }
   function maskedByTerrain(px, py, pz) {
     const c = camera.position, m = 48;
     for (let i = 1; i < m; i++) { const t = i / m, x = c.x + (px - c.x) * t, y = c.y + (py - c.y) * t, z = c.z + (pz - c.z) * t; if (groundM(x, z) * EXAG > y + 5) return true; }
@@ -699,6 +705,13 @@ export function createScene(root, o) {
       ptsPos.set([p.x, p.y, p.z], i * 3);
       const c = sel ? C_WHITE : a.hl ? C_HL : stale ? C_DIM : C_AMBER; ptsCol.set([c.r, c.g, c.b], i * 3);
       const r = a.trk * Math.PI / 180, lead = a.gs * KT * 60;
+      if (models && !atc) {
+        const depth = -depthProbe.copy(p).applyMatrix4(camera.matrixWorldInverse).z;
+        if (depth > camera.near) {
+          const pixels = (sel ? 43 : 33) * modelScale;
+          models.add(a.kind, p, r, c, pixels * 2 * depth / (camera.projectionMatrix.elements[5] * H), tnow);
+        }
+      }
       const segs = [[p.x, p.y, p.z, p.x, gy, p.z, a.hl ? C_HL_DROP : C_DROP], [p.x, p.y, p.z, p.x + Math.sin(r) * lead, p.y + (a.onGround ? 0 : a.vs * FT * EXAG), p.z - Math.cos(r) * lead, sel ? C_WHITE : a.hl ? C_HL : C_AMBER]];
       for (const [x1, y1, z1, x2, y2, z2, cc] of segs) { vecPos.set([x1, y1, z1, x2, y2, z2], vi * 3); vecCol.set([cc.r, cc.g, cc.b, cc.r, cc.g, cc.b], vi * 3); vi += 2; }
       if (doHist && a.demo) { a.hist.push({ x: s.x, z: s.z, altFt: s.altFt, g: a.onGround }); if (a.hist.length > 360) a.hist.shift(); }
@@ -726,6 +739,7 @@ export function createScene(root, o) {
     if (doTick) { if (TICK > 0) renderTicker(near); hlGeo.setDrawRange(0, hlVi); hlGeo.attributes.position.needsUpdate = true; lastHl = nHl; }
     haloGeo.setDrawRange(0, Math.min(nHl, MAXHL)); haloGeo.attributes.position.needsUpdate = true;
     if (nHl) { const ph = prefersReduced ? 0.4 : (tnow % 1700) / 1700; haloMat.size = 18 + 24 * ph; haloMat.opacity = prefersReduced ? 0.7 : 0.9 * Math.pow(1 - ph, 1.4); }
+    models?.finish();
     ptsGeo.setDrawRange(0, i); ptsGeo.attributes.position.needsUpdate = true; ptsGeo.attributes.color.needsUpdate = true;
     vecGeo.setDrawRange(0, vi); vecGeo.attributes.position.needsUpdate = true; vecGeo.attributes.color.needsUpdate = true;
     if (selA) {
